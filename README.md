@@ -13,6 +13,7 @@ Es un solo archivo, `index.html`, sin dependencias ni paso de build.
 | `P` | Abrir la vista de presentador (notas, reloj y la que sigue) en otra ventana, sincronizada |
 | `O` | Índice para saltar a cualquier diapositiva |
 | `F` | Pantalla completa |
+| `M` | Apagar o prender las animaciones |
 | `Inicio` / `Fin` | Primera / última |
 
 En celular se pasa deslizando. Cada diapositiva tiene su propia URL (`/#7` abre la 7).
