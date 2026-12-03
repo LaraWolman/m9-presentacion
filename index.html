@@ -854,7 +854,7 @@ if (confirmada && pendientes.size > 0) {
 headers: {
   Authorization: \`Bearer \${token}\`,
 }`,
-  card:['Estados claros (RNF-15)',['Cargando, MensajeError, EstadoReserva, SinResultados','503 → Reintentar · 400/422 → la regla · 401 → vuelve al ingreso'],'peach'],
+  card:['Estados claros (RNF-15)',['Esperando → `Cargando`: «Creando la reserva…»','Salió bien → `EstadoReserva` + tarifa + condiciones','Rechazo (400/422) → `MensajeError` con la regla','503 → Reintentar · 401 → vuelve al ingreso'],'peach'],
   repo:'frontend/src/auth/sesion.ts · frontend/src/api/reservas.ts · frontend/src/components/',
   notes:'Mostrar el ingreso y el formulario con el mapa. Explicar por qué PKCE (app pública sin secreto). Archivos: auth/sesion.ts, components/FormReserva.tsx, MapaSelector.tsx, api/reservas.ts, components/comunes/.'},
  historial:{who:'Valentina',title:'Historial y pruebas End-to-End',chips:['RF-9.12','RNF-07','RNF-19'],
