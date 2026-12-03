@@ -337,7 +337,7 @@ kbd{font-family:"JetBrains Mono",monospace;font-size:11px;background:rgba(255,25
 #notes{position:fixed;left:50%;bottom:16px;transform:translate(-50%,140%);width:min(900px,92vw);max-height:38vh;overflow:auto;background:#fff;color:var(--ink);border-radius:16px;padding:18px 22px;box-shadow:0 20px 50px rgba(0,0,0,.4);z-index:30;transition:transform .45s var(--ease)}
 #notes.open{transform:translate(-50%,0)}
 #notes h5{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
-#notes p{font-size:16px;line-height:1.5}
+#notes p{font-size:16px;line-height:1.5;white-space:pre-line}
 #overview{position:fixed;inset:0;background:rgba(20,11,36,.92);backdrop-filter:blur(6px);z-index:40;display:none;overflow:auto;padding:40px}
 #overview.open{display:block}
 #overview h3{color:#fff;font-size:24px;margin-bottom:20px}
@@ -355,7 +355,7 @@ body.presenter #pp{display:grid}
 #pp .lbl{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#b7a5d4}
 #pp .now{font-size:22px;font-weight:900}
 #pp .nxt{font-size:17px;color:#d6c8ee}
-#pp .nt{background:rgba(255,255,255,.06);border-radius:12px;padding:14px;font-size:17px;line-height:1.5}
+#pp .nt{background:rgba(255,255,255,.06);border-radius:12px;padding:14px;font-size:17px;line-height:1.5;white-space:pre-line}
 #pp button{background:var(--coral);border:0;color:#fff;border-radius:8px;padding:6px 12px;cursor:pointer;font:inherit;font-size:13px}
 
 /* ================== interactivo ================== */
@@ -450,6 +450,8 @@ body.presenter #pp{display:grid}
 .mod .ver{position:absolute;right:12px;top:12px;font:900 11px Lato,system-ui,sans-serif;color:var(--c);opacity:.8}
 .ex{display:grid;grid-template-columns:1fr 1fr;gap:16px;height:100%;overflow:auto;align-content:start}
 .ex .full{grid-column:1/-1}
+.ex.one{grid-template-columns:minmax(0,1fr)}
+.ex.one .json{max-height:none}
 .ex .json{max-height:270px}
 .ex .nota{font-size:14px;color:var(--ink2);background:var(--lav);border-radius:10px;padding:9px 12px}
 .ex .nota code{color:var(--violet)}
@@ -754,18 +756,25 @@ const FEATURES = {
  crear:{who:'Irina',title:'Crear reserva',chips:['RF-9.1','RF-9.2','RF-9.3','RF-9.4','RF-9.5','RNF-05','RNF-09','RNF-13'],
   lead:'`POST /reservas` valida todo antes de guardar; si una regla falla, no queda nada en la base.',
   action:['sim','Probar POST /reservas'],
-  steps:['Formato (400): claveIdempotencia UUID, AUTO o MOTO, fecha y zona válidas','Misma clave: devuelve la reserva existente; otros datos: 409','Reglas (422): ventana 60 min a 30 días, M2, M4, origen ≠ destino, M7','Transacción: guarda PENDIENTE + historial C','Otra transacción: confirma con UPDATE condicionado + historial Y','Responde 201 con tarifa y condiciones'],
-  lang:'TypeScript',code:`validarVentana(entrada.fechaHora);
+  ex:['CREAR','Ver el código completo'],
+  steps:['Formato (400): clave UUID, datos completos, AUTO o MOTO, fecha y zona válidas','Misma clave y datos: misma reserva (200) · otros datos: 409','Reglas (422): ventana 60 min a 30 días, cliente habilitado (M2), cobertura (M4)','Ruta (M4, Redis 300 s) y tarifa (M7) · origen = destino: 400','Transacción 1: `reserva` PENDIENTE + historial CREACIÓN','Transacción 2: CONFIRMADA + historial · COMMIT → M8 · 201'],
+  lang:'crearReserva.service.ts · líneas 152-159',code:`validarVentana(entrada.fechaHora);
 await validarClienteHabilitado(entrada.clienteId);
 const origen = await resolverUbicacion(entrada.origen);
 const destino = await resolverUbicacion(entrada.destino);
 validarOrigenDestinoDistintos(origen, destino);
-const { tarifaEstimada } =
-  await validarRutaYEstimarTarifa(
-    origen, destino, tipo, fechaHora);`,
-  card:['Resiliencia (httpCliente.ts)',['3000 ms por llamado, hasta 2 reintentos solo si es seguro','Si un módulo no responde: 503 SERVICIO_NO_DISPONIBLE'],'peach'],
-  repo:'backend/src/services/crearReserva.service.ts',
-  notes:'Mostrar que primero se valida todo fuera de la transacción y recién después se guarda. Explicar la clave de idempotencia y por qué se confirma en una segunda transacción (si falla, la reserva no se pierde). Archivos: crearReserva.service.ts, reserva.validaciones.ts, confirmarReserva.service.ts, integraciones/httpCliente.ts.'},
+const { tarifaEstimada } = await validarRutaYEstimarTarifa(
+  origen, destino, entrada.tipoVehiculo, entrada.fechaHora,
+);`,
+  card:['Resiliencia (httpCliente.ts)',['Máximo 3000 ms; hasta 2 reintentos solo con GET o Idempotency-Key','Sin respuesta: 503 SERVICIO_NO_DISPONIBLE y no se guarda nada'],'peach'],
+  repo:'backend/src/services/crearReserva.service.ts · reserva.validaciones.ts',
+  notes:`Idea: valida todo antes de guardar; si una regla falla, no queda nada en la base.
+1 · API: el front manda POST /reservas con un JSON (clave, cliente, origen, destino, vehículo, fecha, zona). Ruta → crearReservaCtrl → servicio crearReserva. validarEntrada: mal armado = 400.
+2 · Negocio: idempotencia (misma clave y datos = 200; otros datos = 409). Recuadro de código: ventana, M2, M4, ruta y tarifa. Regla incumplida = 422 con detalle.regla. Origen = destino = 400.
+5 · Integración: todo por httpCliente con token de servicio y X-Request-Id; 3000 ms; reintenta solo GET o con clave; sin respuesta = 503.
+3 · Persistencia: recién ahora la base. Transacción 1: INSERT reserva P + historial C. Transacción 2: UPDATE a C solo si sigue en P + historial Y. Si la 2 falla queda PENDIENTE (201 con motivo). Dos pedidos juntos: unique en clave_idempotencia (23505).
+4 · Infraestructura: ruta de M4 en Redis 300 s; después del COMMIT salen RESERVA_CREADA y CONFIRMADA por RabbitMQ a M8.
+Cierre: 201 con reserva, tarifa y CONDICIONES. Por qué: módulos fuera de la transacción (10 conexiones, no esperar a la red); de M2 solo el clienteId.`},
  seguridad:{who:'Valentino',title:'Seguridad y acceso',chips:['RNF-12','RNF-19','M1','M4'],
   lead:'Toda ruta de `/reservas` pide un token del Keycloak compartido y respeta el rol de quien llama.',
   steps:['Verifica firma, emisor, sub y exp con las claves del realm (401 si falla)','CLIENTE u OPERADOR usan la API; si no, 403','Un CLIENTE solo ve y cambia sus reservas (sub = clienteId)','Activar: solo OPERADOR · /despacho: solo SERVICIO','Para llamar a otros módulos: token client_credentials de grupo-09'],
@@ -845,8 +854,8 @@ if (confirmada && pendientes.size > 0) {
 headers: {
   Authorization: \`Bearer \${token}\`,
 }`,
-  card:['Estados claros (RNF-15)',['Cargando, MensajeError, EstadoReserva, SinResultados','503 → Reintentar · 400/422 → la regla · 401 → vuelve al ingreso'],'peach'],
-  repo:'frontend/src/auth/sesion.ts · frontend/src/api/reservas.ts · frontend/src/components/',
+  card:['Estados claros (RNF-15)',['Cargando, MensajeError, EstadoReserva, SinResultados','Lista, detalle y modificación de reservas'],'peach'],
+  repo:'frontend/src/auth/sesion.ts · frontend/src/components/',
   notes:'Mostrar el ingreso y el formulario con el mapa. Explicar por qué PKCE (app pública sin secreto). Archivos: auth/sesion.ts, components/FormReserva.tsx, MapaSelector.tsx, api/reservas.ts, components/comunes/.'},
  historial:{who:'Valentina',title:'Historial y pruebas End-to-End',chips:['RF-9.12','RNF-07','RNF-19'],
   lead:'Cada cambio queda registrado en la misma transacción, con actor, rol y motivo; nunca se borra.',
@@ -878,6 +887,16 @@ VALUES ($1, ..., clock_timestamp())`,
 };
 
 const NOTES = {1:'Presentación del grupo. Nombrar el módulo y la plataforma de movilidad. Pasar al índice.',
+  6:`Idea: todo pedido baja siempre por las mismas capas; cada una tiene un solo trabajo y llama solo a la de abajo.
+1 · Middlewares (antes de nuestro código, para todos): X-Request-Id para seguirlo en los logs, Helmet, CORS solo al front, máximo 100 KB, token y rol.
+2 · Rutas y controladores: reciben y responden; sin reglas.
+3 · Servicios: las reglas (ventana, cliente habilitado, tarifa).
+4 · Integraciones: M2, M4, M5 y M7 por httpCliente (3000 ms, reintentos seguros); Redis; RabbitMQ.
+5-6 · Repositorios: todo el SQL, en transacciones cortas. PostgreSQL: reserva + historial_reserva; el trigger rechaza saltos de estado.
+Por qué así: módulos fuera de la transacción (la base no espera a la red); un solo formato de error; las tareas automáticas reusan los servicios.
+Si preguntan: la plataforma es de microservicios (uno por módulo); M9 por dentro es un monolito modular. Al pasar de simulados a reales solo cambió integraciones/.
+Pasar a Bianca: estados de una reserva.`,
+  10:`Hasta acá: qué es M9 y cómo está construido. Ahora cada uno recorre una funcionalidad completa, en el orden del coloquio: endpoint, reglas, persistencia, infraestructura e integración. Arriba de cada una, los RF que cubre; abajo, dónde está el código. Empiezo yo con crear reserva (RF-9.1 a 9.5).`,
   20:'Cifras del main al 1/12: 35 archivos, 238 pruebas, 93,3 % de líneas (92,25 % de sentencias). E2E: 5 de 5 en 20,2 s contra M2, M4, M7 y M8 reales (corrida de Valentina, 1/12); reporte en docs/demo.md. Las pruebas usan simuladores de los otros módulos (tests/modulosSimulados.ts, tests/m4Simulado.ts).'};
 
 /* ================== utilidades ================== */
@@ -923,7 +942,7 @@ document.querySelectorAll('[data-feature]').forEach(s=>{
   const f = FEATURES[s.dataset.feature];
   s.dataset.who=f.who; s.dataset.title=f.title; s.dataset.repo=f.repo;
   s.innerHTML = `<h2 class="t" data-a="blur">${f.title}</h2>
-   <div class="chips">${f.chips.map(c=>`<span class="${chipClass(c)}" data-a="pop">${c}</span>`).join('')}${f.action?`<button class="try" data-action="${f.action[0]}" style="margin:-6px 0 0 auto">${f.action[1]}</button>`:''}</div>
+   <div class="chips">${f.chips.map(c=>`<span class="${chipClass(c)}" data-a="pop">${c}</span>`).join('')}${f.action?`<button class="try" data-action="${f.action[0]}" style="margin:-6px 0 0 auto">${f.action[1]}</button>`:''}${f.ex?`<button class="try" data-ex="${f.ex[0]}" style="margin:-6px 0 0 10px">${f.ex[1]}</button>`:''}</div>
    <p class="lead" data-a="up">${inline(f.lead)}</p>
    <div class="feat-grid">
      <div><ol class="steps">${f.steps.map((t,i)=>`<li class="step" data-a="left"><span class="num">${i+1}</span><span>${inline(t)}</span></li>`).join('')}</ol>${f.visual||''}</div>
@@ -1081,6 +1100,7 @@ const EJ={
    ['Mensaje publicado','PUBLISH movilidad.eventos · routing key reserva.confirmada',{eventoId:'9d2f6c1e-4b7a-4e3d-8a51-2c6b0f9e7d34',tipo:'RESERVA_CONFIRMADA',origen:'M9',ocurridoEn:'2026-10-19T20:00:00.000Z',reservaId:RES_ID,destinatarios:[{usuarioId:CLI_ID,rol:'CLIENTE'}],detalle:{origen:ORIGEN.direccion,destino:DESTINO.direccion,fechaProgramada:'2026-10-23T12:00:00.000Z',zonaHoraria:'America/Argentina/Buenos_Aires',tipoVehiculo:'AUTO',importe:{monto:1925.75,moneda:'ARS'}}}],
    ['Cómo se publica','',"exchange topic duradero · mensaje persistente\nmessageId = eventoId (M8 no duplica)\nappId = M9\nespera la confirmación del broker\nhasta 3 reintentos\n\nTipos: RESERVA_CREADA, _CONFIRMADA,\n_MODIFICADA, _CANCELADA, _RECORDATORIO,\n_ACTIVADA, _VENCIDA"]],
    nota:'Se publica después del COMMIT: si la transacción hizo ROLLBACK, no sale ningún evento.'},
+ CREAR:{one:1,t:'Crear reserva · el código en orden',src:'backend/src/services/crearReserva.service.ts y archivos relacionados',items:[["1 · Entrada: ruta y controlador", "reservas.routes.ts:16 · crearConsultar.controller.ts:19-21", "reservasRouter.post('/', crearReservaCtrl);\n\n// POST /reservas\nexport async function crearReservaCtrl(req: Request, res: Response) {\n  const resultado = await crearReserva(req.body);"], ["2 · Formato (400) · validarEntrada", "crearReserva.service.ts:61-76 (resumido)", "if (typeof datos.claveIdempotencia !== 'string' || !FORMATO_UUID.test(datos.claveIdempotencia)) {\n  throw new AppError(400, 'CLAVE_IDEMPOTENCIA_INVALIDA', 'Debes enviar una clave de idempotencia con formato UUID');\n}\n// … si faltan datos → 400 DATOS_INCOMPLETOS\nif (datos.tipoVehiculo !== 'AUTO' && datos.tipoVehiculo !== 'MOTO') {\n  throw new AppError(400, 'TIPO_VEHICULO_INVALIDO', 'El tipo de vehículo debe ser AUTO o MOTO');\n}"], ["3 · Idempotencia (200 o 409)", "crearReserva.service.ts:147-149 y 117-120", "// 1. Idempotencia: si la clave ya se usó, no se crea otra reserva.\nconst existente = await buscarReservaPorClave(pool, entrada.claveIdempotencia);\nif (existente) return resolverReintento(existente, entrada);\n\n// resolverReintento, si los datos no coinciden:\nif (!coinciden) {\n  throw new AppError(409, 'CONFLICTO_IDEMPOTENCIA', 'La clave de idempotencia ya fue utilizada con datos diferentes');\n}\nreturn { reserva: existente, yaExistia: true, confirmada: existente.estado === 'CONFIRMADA' };"], ["4 · Reglas (422) y módulos", "crearReserva.service.ts:151-159", "// 2. Reglas de negocio (422 si no se cumplen). Si alguna falla, no se guarda nada.\nvalidarVentana(entrada.fechaHora);\nawait validarClienteHabilitado(entrada.clienteId);\nconst origen = await resolverUbicacion(entrada.origen);\nconst destino = await resolverUbicacion(entrada.destino);\nvalidarOrigenDestinoDistintos(origen, destino);\nconst { tarifaEstimada } = await validarRutaYEstimarTarifa(\n  origen, destino, entrada.tipoVehiculo, entrada.fechaHora,\n);"], ["5 · Transacción 1: guardar PENDIENTE", "crearReserva.service.ts:161-181", "// 3. Guardar la reserva PENDIENTE y su 'C' en el historial, juntas en una transacción.\nlet creada: Reserva;\ntry {\n  creada = await transaccion(async (db) => {\n    const nueva = await insertarReserva(db, {\n      clienteId: entrada.clienteId,\n      origen,\n      destino,\n      tipoVehiculo: entrada.tipoVehiculo,\n      fechaHora: entrada.fechaHora,\n      zonaHoraria: entrada.zonaHoraria,\n      estado: 'PENDIENTE',\n      tarifaEstimada,\n      claveIdempotencia: entrada.claveIdempotencia,\n    });\n    await registrarHistorial(db, {\n      reservaId: nueva.id, tipoCambio: 'CREACION', campoModificado: 'estado',\n      valorAnterior: null, valorNuevo: 'PENDIENTE', actorId: entrada.clienteId, rolActor: 'CLIENTE',\n    });\n    return nueva;\n  });"], ["6 · Dos pedidos iguales a la vez", "crearReserva.service.ts:182-189 · db/schema.sql:108", "} catch (error) {\n  // Dos pedidos con la misma clave al mismo tiempo: la base deja pasar uno solo.\n  if (esClaveDuplicada(error)) {\n    const ganadora = await buscarReservaPorClave(pool, entrada.claveIdempotencia);\n    if (ganadora) return resolverReintento(ganadora, entrada);\n  }\n  throw error;\n}\n\n-- db/schema.sql\nconstraint reserva_clave_idempotencia_key unique (clave_idempotencia),"], ["7 · Transacción 2: confirmar", "crearReserva.service.ts:191-203", "// 4. RF-9.5: confirmar en otra transacción con la tarifa ya estimada (sin volver a llamar\n// a M2, M4 ni M7). Si falla, la reserva queda PENDIENTE (no se pierde).\ntry {\n  const confirmada = await confirmarReserva(creada.id, tarifaEstimada);\n  reservasCreadasCounter.add(1, { resultado: 'creada', tipoVehiculo: entrada.tipoVehiculo });\n  return { reserva: confirmada, yaExistia: false, confirmada: true };\n} catch (error) {\n  console.error('No se pudo confirmar automáticamente la reserva:', error);\n  const motivo = error instanceof AppError ? error.message : 'No se pudo confirmar automáticamente la reserva';\n  const actual = await buscarReservaPorId(pool, creada.id);\n  reservasCreadasCounter.add(1, { resultado: 'pendiente', tipoVehiculo: entrada.tipoVehiculo });\n  return { reserva: actual ?? creada, yaExistia: false, confirmada: false, motivo };\n}"], ["8 · transaccion() y httpCliente", "db/pool.ts:48-64 · httpCliente.ts:68-71", "try {\n  await cliente.query('BEGIN');\n\n  const resultado = await trabajo(cliente);\n\n  await cliente.query('COMMIT');\n  confirmada = true;\n\n  return resultado;\n} catch (error) {\n  try {\n    await cliente.query('ROLLBACK');\n  } catch (errorRollback) {\n    console.error('Error al revertir la transacción:', errorRollback);\n  }\n\n  throw error;\n\n// httpCliente.ts\nconst sePuedeReintentar = metodo === 'GET' || Boolean(claveIdempotencia);\nconst intentos = sePuedeReintentar ? 1 + MAX_REINTENTOS : 1;\n\nconst limite = Date.now() + config.timeoutModulosMs;"]],nota:"Orden de ejecución de arriba hacia abajo. Todo lo que habla con otros módulos (pasos 3 y 4) ocurre antes de abrir la transacción: si algo falla ahí, no se guarda nada. El SQL de los pasos 5 y 7 está en <code>repositories/reserva.repository.ts</code> (insertarReserva, confirmarReservaEnBase)."},
  CANCEL:{t:'Cancelar sin cargo',src:'api/openapi.yaml · backend/src/services/modificarCancelar.service.ts',items:[
    ['Pedido del cliente','POST /reservas/'+RES_ID+'/cancelar',{motivo:'Cambio de planes'}],
    ['Respuesta de M9 (resumida)','200 OK',{id:RES_ID,estado:'CANCELADA',motivoCancelacion:'Cambio de planes',tarifaEstimada:1925.75}],
@@ -1096,7 +1116,7 @@ const EJ={
 function showEx(k){
   const e=EJ[k]; if(!e) return;
   openSheet(e.t,`Forma tomada de <code>${e.src}</code> · los valores son de ejemplo`,
-    `<div class="ex">${e.items.map(([l,h,b])=>{
+    `<div class="ex${e.one?' one':''}">${e.items.map(([l,h,b])=>{
       const hh=h?`<div class="httpline">${esc(h).replace(/^(GET|POST|PATCH|PUBLISH|UPDATE)\s/,'<b>$1</b>')}</div>`:'';
       return `<div><div class="lbl2">${l}</div>${hh}<div class="json">${hl(pretty(b))}</div></div>`;}).join('')}<div class="nota full">${e.nota}</div></div>`);
 }
